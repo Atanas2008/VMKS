@@ -1,0 +1,364 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Arduino Home Assistant</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #0f1117;
+      color: #e0e0e0;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+
+    header h1 {
+      font-size: 1.8rem;
+      font-weight: 700;
+      color: #fff;
+    }
+
+    header p {
+      font-size: 0.9rem;
+      color: #888;
+      margin-top: 0.3rem;
+    }
+
+    /* Connection badge */
+    #connection-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      background: #1e2130;
+      border: 1px solid #2e3250;
+      border-radius: 999px;
+      padding: 0.3rem 0.9rem;
+      font-size: 0.8rem;
+      margin-top: 0.7rem;
+    }
+
+    #connection-badge .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #555;
+      transition: background 0.4s;
+    }
+
+    #connection-badge.connected .dot { background: #22c55e; }
+    #connection-badge.disconnected .dot { background: #ef4444; }
+
+    /* Grid layout */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 1.2rem;
+      width: 100%;
+      max-width: 860px;
+    }
+
+    /* Card */
+    .card {
+      background: #1e2130;
+      border: 1px solid #2e3250;
+      border-radius: 16px;
+      padding: 1.4rem 1.6rem;
+    }
+
+    .card-title {
+      font-size: 0.75rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: #888;
+      margin-bottom: 0.8rem;
+    }
+
+    /* Sensor value display */
+    .sensor-value {
+      font-size: 2.8rem;
+      font-weight: 700;
+      color: #fff;
+      line-height: 1;
+    }
+
+    .sensor-unit {
+      font-size: 1rem;
+      color: #aaa;
+      margin-left: 0.2rem;
+    }
+
+    .sensor-label {
+      font-size: 0.85rem;
+      color: #aaa;
+      margin-top: 0.5rem;
+    }
+
+    /* Motion indicator */
+    .motion-status {
+      display: flex;
+      align-items: center;
+      gap: 0.8rem;
+      margin-top: 0.4rem;
+    }
+
+    .motion-dot {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #333;
+      transition: background 0.4s, box-shadow 0.4s;
+    }
+
+    .motion-dot.active {
+      background: #f59e0b;
+      box-shadow: 0 0 12px #f59e0b88;
+    }
+
+    .motion-text {
+      font-size: 1.2rem;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    /* Control buttons */
+    .btn-row {
+      display: flex;
+      gap: 0.7rem;
+      margin-top: 0.4rem;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 0.65rem 0.5rem;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s;
+    }
+
+    .btn:active { transform: scale(0.96); }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .btn-on {
+      background: #22c55e;
+      color: #000;
+    }
+
+    .btn-on:hover:not(:disabled) { opacity: 0.85; }
+
+    .btn-off {
+      background: #ef4444;
+      color: #fff;
+    }
+
+    .btn-off:hover:not(:disabled) { opacity: 0.85; }
+
+    /* State indicator inside control cards */
+    .state-indicator {
+      display: inline-block;
+      font-size: 0.75rem;
+      padding: 0.2rem 0.6rem;
+      border-radius: 999px;
+      margin-bottom: 0.9rem;
+      font-weight: 600;
+    }
+
+    .state-on  { background: #16532844; color: #4ade80; border: 1px solid #22c55e44; }
+    .state-off { background: #55151544; color: #f87171; border: 1px solid #ef444444; }
+
+    /* Feedback message */
+    #feedback {
+      position: fixed;
+      bottom: 1.5rem;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e2130;
+      border: 1px solid #3e4470;
+      border-radius: 10px;
+      padding: 0.6rem 1.2rem;
+      font-size: 0.85rem;
+      color: #ccc;
+      opacity: 0;
+      transition: opacity 0.3s;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    #feedback.show { opacity: 1; }
+
+    /* Refresh note */
+    .refresh-note {
+      font-size: 0.75rem;
+      color: #555;
+      text-align: center;
+      margin-top: 1.5rem;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Arduino Home Assistant</h1>
+    <p>Control panel &amp; sensor monitor</p>
+    <div id="connection-badge">
+      <span class="dot"></span>
+      <span id="connection-text">Checking…</span>
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <!-- Temperature -->
+    <div class="card">
+      <div class="card-title">Temperature</div>
+      <div>
+        <span class="sensor-value" id="temp-value">--</span>
+        <span class="sensor-unit">°C</span>
+      </div>
+      <div class="sensor-label">Last polled from Arduino</div>
+    </div>
+
+    <!-- Motion -->
+    <div class="card">
+      <div class="card-title">Motion Sensor</div>
+      <div class="motion-status">
+        <div class="motion-dot" id="motion-dot"></div>
+        <span class="motion-text" id="motion-text">Unknown</span>
+      </div>
+      <div class="sensor-label" style="margin-top:0.7rem">PIR sensor state</div>
+    </div>
+
+    <!-- Light control -->
+    <div class="card">
+      <div class="card-title">Light / LED</div>
+      <span class="state-indicator state-off" id="light-state">OFF</span>
+      <div class="btn-row">
+        <button class="btn btn-on"  onclick="control('light','on')">Turn On</button>
+        <button class="btn btn-off" onclick="control('light','off')">Turn Off</button>
+      </div>
+    </div>
+
+    <!-- Buzzer control -->
+    <div class="card">
+      <div class="card-title">Buzzer</div>
+      <span class="state-indicator state-off" id="buzzer-state">OFF</span>
+      <div class="btn-row">
+        <button class="btn btn-on"  onclick="control('buzzer','on')">Activate</button>
+        <button class="btn btn-off" onclick="control('buzzer','off')">Deactivate</button>
+      </div>
+    </div>
+
+  </div>
+
+  <p class="refresh-note">Sensor data refreshes every 5 seconds</p>
+
+  <div id="feedback"></div>
+
+  <script>
+    const API = 'http://localhost:5000';
+
+    // ── helpers ──────────────────────────────────────────────────────────────
+
+    function showFeedback(msg, ok = true) {
+      const el = document.getElementById('feedback');
+      el.textContent = msg;
+      el.style.color = ok ? '#4ade80' : '#f87171';
+      el.classList.add('show');
+      clearTimeout(el._timer);
+      el._timer = setTimeout(() => el.classList.remove('show'), 2500);
+    }
+
+    function setConnectionBadge(connected) {
+      const badge = document.getElementById('connection-badge');
+      const text  = document.getElementById('connection-text');
+      badge.className = 'connected';
+      if (connected === null) {
+        badge.className = '';
+        text.textContent = 'Checking…';
+      } else if (connected) {
+        badge.className = 'connected';
+        text.textContent = 'Arduino connected';
+      } else {
+        badge.className = 'disconnected';
+        text.textContent = 'Arduino not detected';
+      }
+    }
+
+    function setStateIndicator(id, isOn) {
+      const el = document.getElementById(id);
+      el.textContent = isOn ? 'ON' : 'OFF';
+      el.className = 'state-indicator ' + (isOn ? 'state-on' : 'state-off');
+    }
+
+    // ── fetch sensors ─────────────────────────────────────────────────────────
+
+    async function fetchSensors() {
+      try {
+        const [statusRes, tempRes, motionRes] = await Promise.all([
+          fetch(`${API}/api/status`),
+          fetch(`${API}/api/temperature`),
+          fetch(`${API}/api/motion`)
+        ]);
+
+        const status = await statusRes.json();
+        const temp   = await tempRes.json();
+        const motion = await motionRes.json();
+
+        // Connection
+        setConnectionBadge(status.connected);
+
+        // Temperature
+        const t = temp.temperature;
+        document.getElementById('temp-value').textContent =
+          t !== null && t !== undefined ? parseFloat(t).toFixed(1) : '--';
+
+        // Motion
+        const dot = document.getElementById('motion-dot');
+        const txt = document.getElementById('motion-text');
+        if (motion.motion_detected) {
+          dot.classList.add('active');
+          txt.textContent = 'Motion detected';
+        } else {
+          dot.classList.remove('active');
+          txt.textContent = 'No motion';
+        }
+
+      } catch (e) {
+        setConnectionBadge(false);
+        document.getElementById('connection-text').textContent = 'Backend unreachable';
+      }
+    }
+
+    // ── control actions ───────────────────────────────────────────────────────
+
+    async function control(device, action) {
+      try {
+        const res  = await fetch(`${API}/api/${device}/${action}`, { method: 'POST' });
+        const data = await res.json();
+        showFeedback(`${device} turned ${action} — ${data.arduino_response ?? 'ok'}`);
+        setStateIndicator(`${device}-state`, action === 'on');
+      } catch (e) {
+        showFeedback(`Failed to reach backend`, false);
+      }
+    }
+
+    // ── init ──────────────────────────────────────────────────────────────────
+
+    fetchSensors();
+    setInterval(fetchSensors, 5000);
+  </script>
+</body>
+</html>
